@@ -1,0 +1,97 @@
+name: Mirror Build and Release
+
+# Unofficial, automated, UNMODIFIED builds of https://github.com/BepInEx/BepInEx
+# This workflow never alters BepInEx source. See README.md for full disclosure.
+
+on:
+  push: {}                 # run on every push
+  schedule:
+    - cron: '0 6 * * *'   # once a day
+  workflow_dispatch: {}    # manual trigger button in the Actions tab
+
+permissions:
+  contents: write           # needed to create releases on this repo
+
+concurrency:
+  group: edge-release    # never let two runs replace the release at once
+
+env:
+  UPSTREAM_REPO: BepInEx/BepInEx
+  UPSTREAM_BRANCH: master
+  RELEASE_TAG: edge
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.check.outputs.changed }}
+      sha: ${{ steps.check.outputs.sha }}
+    steps:
+      - name: Compare upstream HEAD against the edge release
+        id: check
+        run: |
+          set -euo pipefail
+
+          SHA=$(git ls-remote "https://github.com/${UPSTREAM_REPO}.git" \
+            "refs/heads/${UPSTREAM_BRANCH}" | cut -c1-7)
+          [ -n "$SHA" ] || { echo "Failed to resolve upstream HEAD" >&2; exit 1; }
+
+          # Title of the published edge release (empty if there is none)
+          BUILT=$(gh release view "$RELEASE_TAG" --json name,isDraft \
+            --jq 'select(.isDraft | not) | .name' 2>/dev/null || true)
+
+          CHANGED=true
+          if [ "$BUILT" = "${SHA}" ]; then CHANGED=false; fi
+
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "changed=$CHANGED" >> "$GITHUB_OUTPUT"
+          echo "Upstream: ${SHA}, build needed: ${CHANGED}"
+
+  build:
+    needs: check
+    if: needs.check.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ needs.check.outputs.sha }}
+    steps:
+      - name: Clone upstream at the exact commit
+        run: |
+          set -euo pipefail
+          git clone "https://github.com/${UPSTREAM_REPO}.git" repo
+          git -C repo checkout "$SHA"
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Build (upstream's own Cake pipeline, unmodified)
+        working-directory: repo
+        run: ./build.sh --target Publish
+
+      - name: Stage license and provenance notes
+        run: |
+          set -euo pipefail
+          mkdir -p staging
+          cp repo/bin/dist/*.zip staging/
+          cp repo/LICENSE staging/LICENSE-BepInEx.txt
+
+          cat > release-notes.md <<EOF
+          Automatic build from branch [${UPSTREAM_BRANCH}](https://github.com/${UPSTREAM_REPO}/tree/${SHA}).
+
+          BepInEx is licensed under LGPL-2.1, see the attached \`LICENSE-BepInEx.txt\`.
+          EOF
+
+      - name: Replace the edge release
+        run: |
+          set -euo pipefail
+          # Delete first, so old zips don't pile up and the tag is recreated
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release delete "$RELEASE_TAG" --yes --cleanup-tag
+          fi
+
+          gh release create "$RELEASE_TAG" staging/* \
+            --target "$GITHUB_SHA" \
+            --title "${SHA}" \
+            --notes-file release-notes.md

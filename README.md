@@ -1,73 +1,51 @@
 # BepInEx — Unofficial Automated Builds
 
 > **This is not the official BepInEx project.**
-> This repository contains **no BepInEx source code of its own**. It exists
-> solely to run a GitHub Actions workflow that builds the real, upstream
-> BepInEx project and republishes the output as GitHub Releases.
+> This repository contains **no BepInEx source code**. It runs a GitHub
+> Actions workflow that builds upstream BepInEx and republishes the output.
 >
-> Official project: **https://github.com/BepInEx/BepInEx**
-> Official Discord / docs / support: see the upstream repo.
+> Official project: https://github.com/BepInEx/BepInEx
 > Official bleeding edge builds: https://builds.bepinex.dev/projects/bepinex_be
 
 ## What this is
 
-A small automation pipeline that, once a day:
+The workflow runs daily, on every push to this repo, and on manual trigger:
 
-1. Checks `BepInEx/BepInEx`'s `master` branch for a new commit.
-2. If (and only if) that exact commit hasn't already been built, clones it
-   fresh and compiles it using **BepInEx's own, unmodified build script**
-   (`./build.sh --target Publish` — the same command the upstream project
-   uses in its own CI).
-3. Publishes the resulting `.zip` artifacts here as a GitHub Release,
-   **tagged with the exact upstream commit SHA it was built from**.
+1. Gets the latest commit on upstream's `master` branch.
+2. Skips the build if the `edge` release already has that commit.
+3. Otherwise clones upstream and runs its own build script
+   (`./build.sh --target Publish`).
+4. Replaces the `edge` release with the new build.
 
-If upstream hasn't changed since the last run, the build is skipped
-entirely — no duplicate releases, no wasted builds.
+## Releases
+
+There is **only one release, tagged `edge`**, holding the newest successful
+build. Its title is the 7-character upstream commit hash (e.g. `db8da7b`).
+
+Older builds are **not kept**. If you depend on a particular build, save your
+own copy.
+
+`edge` builds are experimental: a successful build does not mean it was
+tested in any game.
 
 ## What is and isn't modified
 
-**Nothing is modified.** This pipeline checks out BepInEx at an exact
-commit and runs their own, completely untouched `build.sh --target
-Publish` — no source files, project files, or build configuration are
-changed before or during the build.
+No BepInEx source, project files or build configuration are changed. Only the
+`bin/dist/*.zip` outputs are published. Any `.nupkg` packages the build
+produces are not collected or distributed.
 
-The build does also produce `.nupkg` packages as a side effect of
-BepInEx's own build system; those are simply never collected or
-published by this pipeline (we don't push to any NuGet feed), but no
-step is altered to prevent them from being generated. Only the
-`bin/dist/*.zip` outputs — the same artifacts BepInEx's own official CI
-produces — are republished here.
-
-## Where each release came from
-
-Every release is tagged with the **full upstream commit SHA** it was
-built from, and its release notes link directly to:
-
-- The exact upstream commit: `https://github.com/BepInEx/BepInEx/commit/<sha>`
-- The exact upstream source tree at that commit:
-  `https://github.com/BepInEx/BepInEx/tree/<sha>`
-
-This means you can always verify precisely what was built, by reading the
-same source yourself at the linked commit.
+GitHub's automatic "Source code" archives on the release contain **this
+repository**, not BepInEx. Use the source link in the release description.
 
 ## License
 
-BepInEx is licensed under **LGPL-2.1**. Each release includes an unaltered
-copy of the upstream `LICENSE` file (`LICENSE-BepInEx.txt`). This
-repository claims no ownership over BepInEx or any code within it — it
-is purely a rebuild-and-republish automation layer around the public,
-unmodified upstream project.
+BepInEx is licensed under **LGPL-2.1**. Each release includes an unaltered copy
+of the upstream license (`LICENSE-BepInEx.txt`) and links to the exact source
+it was built from. This repository claims no ownership over BepInEx.
 
 ## Reporting issues
 
-- **Bug in BepInEx itself?** → report it upstream:
-  https://github.com/BepInEx/BepInEx/issues
-- **Bug in this automation** (e.g. a build that silently failed, a
-  release that didn't publish, duplicate tags)? → open an issue in *this*
-  repo.
-
-## Why this exists
-
-To have a convenient, versioned, always-up-to-date source of BepInEx
-builds pinned to a specific commit, for use as a build dependency
-elsewhere, without manually tracking upstream commits by hand.
+- **Bug in BepInEx itself:** first reproduce it with an official build, then
+  report it [upstream](https://github.com/BepInEx/BepInEx/issues).
+- **Bug in this automation** (failed build, missing release): open an issue
+  here.
